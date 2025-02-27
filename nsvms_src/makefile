@@ -1,8 +1,10 @@
+PETSC_DIR = /ocean/projects/eng170006p/thsieh1/petsc
 include ${PETSC_DIR}/lib/petsc/conf/variables
 #include ${PETSC_DIR}/lib/petsc/conf/rules
 #include ${PETSC_DIR}/lib/petsc/conf/test
-Compiler=mpiicpc
-CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS}  ${PSOURCECXX}  -std=c++11 -qopenmp -Wall
+# Compiler=mpiicpc
+Compiler = /ocean/projects/eng170006p/thsieh1/petsc/arch-linux-c-debug/bin/mpicxx
+CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS}  ${PSOURCECXX}  -std=c++11 -fopenmp -Wall
 #-D_GLIBCXX_USE_CXX11_ABI=0
 all: nsvms
 
