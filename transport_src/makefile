@@ -7,6 +7,8 @@ Compiler = /ocean/projects/eng170006p/thsieh1/petsc/arch-linux-c-debug/bin/mpicx
 CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS}  ${PSOURCECXX}  -std=c++11 -fopenmp -Wall
 #-D_GLIBCXX_USE_CXX11_ABI=0
 
+$(info VAR is $(CFLAGS))
+
 all: transport
 
 transport: BasicDataStructure.o UserSetting.o Transport.o main.o 

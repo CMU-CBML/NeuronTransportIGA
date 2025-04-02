@@ -5,6 +5,9 @@ include ${PETSC_DIR}/lib/petsc/conf/variables
 # Compiler=mpiicpc
 Compiler = /ocean/projects/eng170006p/thsieh1/petsc/arch-linux-c-debug/bin/mpicxx
 CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS}  ${PSOURCECXX}  -std=c++11 -fopenmp -Wall
+
+$(info ${CFLAGS})
+
 #-D_GLIBCXX_USE_CXX11_ABI=0
 all: nsvms
 
