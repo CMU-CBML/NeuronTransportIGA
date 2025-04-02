@@ -52,6 +52,9 @@ void Transport::ReadBezierElementProcess(string fn)
 		fin_cmat >> neles;
 		bzmesh_process.resize(ele_process.size());
 		for (int i = 0; i<neles; i++) {
+			if (add >= ele_process.size()){
+				break;
+			}
 			if (i == ele_process[add]) {
 				fin_cmat >> itmp >> nfunctions >> bzmesh_process[add].type;
 				bzmesh_process[add].cmat.resize(nfunctions);
@@ -89,6 +92,9 @@ void Transport::ReadBezierElementProcess(string fn)
 		fin_bzpt >> npts;
 		getline(fin_bzpt, stmp);
 		for (int e = 0; e < neles; e++) {
+			if (add >= ele_process.size()){
+				break;
+			}
 			if (e == ele_process[add]) {
 				bzmesh_process[add].pts.resize(bzpt_num);
 				for (int i = 0; i < bzpt_num; i++) {
@@ -175,8 +181,11 @@ void Transport::InitializeProblem(const int n_bz, vector<array<double, 3>> &velo
 	N_minus.resize(Nminus_ini.size());
 	vplus.resize(N0_ini.size());
 	vminus.resize(N0_ini.size());
-	if (var.size() != 0)
+	if (var.size() != 0){
 		par = var;
+		for (i=0; i<par.size(); i++)
+			PetscPrintf(PETSC_COMM_WORLD, "par[%d] = %f\n", i, par[i]);
+	}
 	else
 		cerr << "0 variables!\n";
 	dt = var[7];
@@ -350,7 +359,9 @@ void Transport::Tangent(const int nen, vector<double>& Nx, vector<double>& Npx, 
 			EMatrixSolve[i + 0][j + 0] += ((1+ dt*(par[3] + par[4]))*Nx[i]*Nx[j] + dt*par[0]*(dNdx[i][0] * dNdx[j][0] + dNdx[i][1] * dNdx[j][1] + dNdx[i][2] * dNdx[j][2]))*detJ;
 			EMatrixSolve[i + 0][j + nen] += -par[5] * dt *Nx[i] * Nx[j] * detJ;
 			EMatrixSolve[i + nen][j + 0] += -par[3] * dt *Npx[i] * Nx[j] * detJ;
-			EMatrixSolve[i + nen][j + nen] += (1+ dt*par[5])*Npx[i] * Nx[j] * detJ + dt*Npx[i] * (vp[0] * dNdx[j][0] + vp[1] * dNdx[j][1] + vp[2] * dNdx[j][2])*detJ;
+			// EMatrixSolve[i + nen][j + nen] += (1+ dt*par[5])*Npx[i] * Nx[j] * detJ + dt*Npx[i] * (vp[0] * dNdx[j][0] + vp[1] * dNdx[j][1] + vp[2] * dNdx[j][2])*detJ;
+			EMatrixSolve[i + nen][j + nen] += (1+ dt*par[5])*Npx[i] * Nx[j] * detJ + dt*Npx[i] * (vp[0] * dNdx[j][0] + vp[1] * dNdx[j][1] + vp[2] * dNdx[j][2])*detJ \
+											+ dt*par[1] * par[12] *Npx[i] * (dNdx[i][0] * dNdx[j][0] + dNdx[i][1] * dNdx[j][1] + dNdx[i][2] * dNdx[j][2])*detJ;
 			//EMatrixSolve[i + 0][j + 16] += -par[6] * dt * EM[i][j];
 			//EMatrixSolve[i + 16][j + 0] += -par[4] * dt * EM_minus[i][j];
 			//EMatrixSolve[i + 16][j + 16] += EM_minus[i][j] + dt*EC_minus[i][j] + dt*par[6] * EM_minus[i][j];
@@ -577,10 +588,20 @@ void Transport::VisualizeVTK_ControlMesh(const vector<Vertex3D>& spt, const vect
 		{
 			fout << "12\n";
 		}
-		fout << "POINT_DATA " << N_plus.size() << "\nSCALARS AllParticles float 1\nLOOKUP_TABLE default\n";
+		fout << "POINT_DATA " << N_plus.size() << "\nSCALARS N0 double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<N_plus.size(); i++)
 		{
-			fout << N_0[i]+N_plus[i]+N_minus[i] << "\n";
+			fout << N_0[i] << "\n";
+		}
+		fout << "SCALARS N_plus double 1\nLOOKUP_TABLE default\n";
+		for (uint i = 0; i<N_plus.size(); i++)
+		{
+			fout << N_plus[i] << "\n";
+		}
+		fout << "SCALARS N_minus double 1\nLOOKUP_TABLE default\n";
+		for (uint i = 0; i<N_plus.size(); i++)
+		{
+			fout << N_minus[i] << "\n";
 		}
 		fout.close();
 	}
@@ -765,7 +786,7 @@ void Transport::WriteVTK(const vector<array<double, 3>> spt, const vector<double
 		{
 			fout << "12\n";
 		}
-		fout << "POINT_DATA " << sdisp.size() << "\nSCALARS AllParticle float 1\nLOOKUP_TABLE default\n";
+		fout << "POINT_DATA " << sdisp.size() << "\nSCALARS AllParticle double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<sdisp.size(); i++)
 		{
 			fout << sdisp[i] << "\n";

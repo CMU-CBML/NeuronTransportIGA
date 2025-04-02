@@ -31,4 +31,7 @@
 *.out
 *.app
 
+*.vtu
+*.vtk
+**/*.vtk
 example/
