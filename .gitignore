@@ -41,3 +41,6 @@ example/
 /iga_solver_cuda/
 /iga_solver_v2/
 /abnormal_transport_src/
+
+/nsvms_src/nsvms
+/transport_src/transport
