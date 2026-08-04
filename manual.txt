@@ -1,4 +1,7 @@
-This text file gives a detailed description of the software package NeuronTransportIGA, 
+NOTE: Override PETSC_DIR and PETSC_ARCH for the active system. Do not reuse the
+obsolete site-specific PETSc paths shown later in this legacy reference.
+
+This text file gives a detailed description of the software package NeuronTransportIGA,
 to perform material transport simulation on complex neuron geometry.
 The package contains four subfolders for different stages of the simulation workflow. 
 User should follow the steps to finish the whole simulation workflow:
