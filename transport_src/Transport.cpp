@@ -52,6 +52,9 @@ void Transport::ReadBezierElementProcess(string fn)
 		fin_cmat >> neles;
 		bzmesh_process.resize(ele_process.size());
 		for (int i = 0; i<neles; i++) {
+			if (add >= ele_process.size()) {
+				break;
+			}
 			if (i == ele_process[add]) {
 				fin_cmat >> itmp >> nfunctions >> bzmesh_process[add].type;
 				bzmesh_process[add].cmat.resize(nfunctions);
@@ -74,6 +77,10 @@ void Transport::ReadBezierElementProcess(string fn)
 						fin_cmat >> stmp;
 			}
 		}
+		if (!fin_cmat) {
+			PetscPrintf(PETSC_COMM_WORLD, "Invalid or truncated extraction file: %s\n", fname_cmat.c_str());
+			MPI_Abort(comm, PETSC_ERR_FILE_UNEXPECTED);
+		}
 		fin_cmat.close();
 		PetscPrintf(PETSC_COMM_WORLD, "Bezier Matrices Loaded!\n");
 	}
@@ -89,6 +96,9 @@ void Transport::ReadBezierElementProcess(string fn)
 		fin_bzpt >> npts;
 		getline(fin_bzpt, stmp);
 		for (int e = 0; e < neles; e++) {
+			if (add >= ele_process.size()) {
+				break;
+			}
 			if (e == ele_process[add]) {
 				bzmesh_process[add].pts.resize(bzpt_num);
 				for (int i = 0; i < bzpt_num; i++) {
@@ -100,6 +110,10 @@ void Transport::ReadBezierElementProcess(string fn)
 				for (int i = 0; i < bzpt_num; i++)
 					fin_bzpt >> stmp >> stmp >> stmp;
 			}
+		}
+		if (!fin_bzpt) {
+			PetscPrintf(PETSC_COMM_WORLD, "Invalid or truncated Bezier-point file: %s\n", fname_bzpt.c_str());
+			MPI_Abort(comm, PETSC_ERR_FILE_UNEXPECTED);
 		}
 		fin_bzpt.close();
 		PetscPrintf(PETSC_COMM_WORLD, "Bezier Points Loaded!\n");
@@ -325,7 +339,7 @@ void Transport::WeightingFunction(const double velocity[3], const double& s, con
 		Wx[loc] = Nx[loc] + tau*(velocity[0] * dNdx[loc][0] + velocity[1] * dNdx[loc][1] + velocity[2] * dNdx[loc][2]);
 }
 
-void Transport::ElementValue(const vector<double> &Nx, const vector<double> value_node, double &value)
+void Transport::ElementValue(const vector<double> &Nx, const vector<double>& value_node, double &value)
 {
 	value = 0.;
 	for (int i = 0; i < Nx.size(); i++)
@@ -407,8 +421,8 @@ void Transport::MatrixAssembly(vector<vector<double>>& EMatrixSolve, const vecto
 		}
 	}	
 	MatSetValues(GK, nen * 2, nodeList, nen * 2, nodeList, tmpGK, ADD_VALUES);
-	delete nodeList;
-	delete tmpGK;
+	delete[] nodeList;
+	delete[] tmpGK;
 }
 
 void Transport::ResidualAssembly(vector<double>& EVectorSolve, const vector<int>& IEN, Vec& GR)
@@ -429,11 +443,11 @@ void Transport::ResidualAssembly(vector<double>& EVectorSolve, const vector<int>
 		add+=2;
 	}
 	VecSetValues(GR, nen * 2, nodeList, tmpGR, ADD_VALUES);
-	delete nodeList;
-	delete tmpGR;
+	delete[] nodeList;
+	delete[] tmpGR;
 }
 
-void Transport::BuildLinearSystemProcess(const vector<Element3D>& tmesh, const vector<Vertex3D> &cpts, const vector<array<double, 3>> velocity_node, const double Vplus, const double Vminus)
+void Transport::BuildLinearSystemProcess(const vector<Element3D>& tmesh, const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_node, const double Vplus, const double Vminus)
 {
 	/*Build linear system in each process*/
 	int e;
@@ -784,7 +798,7 @@ void Transport::AssignProcessor(vector<vector<int>> &ele_proc)
 		ele_process.push_back(ele_proc[comRank][i]);
 }
 
-void Transport::Run(const vector<Vertex3D>& cpts, const vector<array<double, 3>> velocity_node, const vector<Element3D> &tmesh, string path_in, string path_out)
+void Transport::Run(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_node, const vector<Element3D>& tmesh, string path_in, string path_out)
 {
 	PetscPrintf(PETSC_COMM_WORLD, "Diffusion...\n");
 	ReadBezierElementProcess(path_in);
@@ -819,6 +833,7 @@ void Transport::Run(const vector<Vertex3D>& cpts, const vector<array<double, 3>>
 
 		
 		/*Petsc solver setting*/
+		PetscErrorCode ierr; // For PETSc error checking
 		if (judge == 0)	{
 			KSPCreate(PETSC_COMM_WORLD, &ksp);
 			KSPSetOperators(ksp, GK, GK);
@@ -839,13 +854,15 @@ void Transport::Run(const vector<Vertex3D>& cpts, const vector<array<double, 3>>
 		KSPView(ksp, PETSC_VIEWER_STDOUT_WORLD);
 		PetscPrintf(PETSC_COMM_WORLD, "------------------------------\n");
 		PetscPrintf(PETSC_COMM_WORLD, "Solving...\n");
-		KSPSolve(ksp, GR, temp_solution);
+		ierr = KSPSolve(ksp, GR, temp_solution);
+		if (ierr) MPI_Abort(comm, ierr);
 		PetscInt its;
 		KSPGetIterationNumber(ksp, &its);
 		PetscPrintf(PETSC_COMM_WORLD, "iterations %d\n", its);
 		KSPConvergedReason reason;
 		KSPGetConvergedReason(ksp, &reason);
 		PetscPrintf(PETSC_COMM_WORLD, "KSPConvergedReason: %D\n", reason);
+		if (reason <= 0) MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
 		t1 = time(NULL);
 		PetscPrintf(PETSC_COMM_WORLD, "Done Solving with time: %d \n", t1 - t0);
 

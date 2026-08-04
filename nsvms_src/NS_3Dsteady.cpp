@@ -57,6 +57,9 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 		fin_cmat >> neles;
 		bzmesh_process.resize(ele_process.size());
 		for (int i = 0; i<neles; i++){
+			if (add >= ele_process.size()){
+				break;
+			}
 			if (i == ele_process[add]){
 				fin_cmat >> itmp >> nfunctions >> bzmesh_process[add].type;
 				bzmesh_process[add].cmat.resize(nfunctions);
@@ -79,6 +82,10 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 						fin_cmat >> stmp;
 			}
 		}
+		if (!fin_cmat) {
+			PetscPrintf(PETSC_COMM_WORLD, "Invalid or truncated extraction file: %s\n", fname_cmat.c_str());
+			MPI_Abort(comm, PETSC_ERR_FILE_UNEXPECTED);
+		}
 		fin_cmat.close();
 		PetscPrintf(PETSC_COMM_WORLD, "Bezier Matrices Loaded!\n");
 	}
@@ -94,6 +101,9 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 		fin_bzpt >> npts;
 		getline(fin_bzpt, stmp);
 		for (int e = 0; e < neles; e++)	{
+			if (add >= ele_process.size()){
+				break;
+			}
 			if (e == ele_process[add]){
 				bzmesh_process[add].pts.resize(bzpt_num);
 				for (int i = 0; i < bzpt_num; i++){
@@ -105,6 +115,10 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 				for (int i = 0; i < bzpt_num; i++)
 					fin_bzpt >> stmp >> stmp >> stmp;
 			}
+		}
+		if (!fin_bzpt) {
+			PetscPrintf(PETSC_COMM_WORLD, "Invalid or truncated Bezier-point file: %s\n", fname_bzpt.c_str());
+			MPI_Abort(comm, PETSC_ERR_FILE_UNEXPECTED);
 		}
 		fin_bzpt.close();
 		PetscPrintf(PETSC_COMM_WORLD, "Bezier Points Loaded!\n");
@@ -421,7 +435,7 @@ void NS_3Dsteady::FineScale(double tauM, double tauC, double u[3], double u_x[3]
 	p_s *= -tauC;
 }
 
-void NS_3Dsteady::Residual(vector<double>& Nx, vector<array<double, 3>>& dNdx, vector<array<array<double, 3>, 3>>& dN2dx2, double dudx[3][3], const double detJ, const vector<array<double, 4>> &U, vector<array<double, 4>> Re)
+void NS_3Dsteady::Residual(vector<double>& Nx, vector<array<double, 3>>& dNdx, vector<array<array<double, 3>, 3>>& dN2dx2, double dudx[3][3], const double detJ, const vector<array<double, 4>>& U, vector<array<double, 4>>& Re)
 {
 	/*calculate residual of the equation*/
 	double U_t[4], UU[4];
@@ -589,8 +603,8 @@ void NS_3Dsteady::MatrixAssembly(vector<array<vector<array<double, 4>>, 4>>& Ke,
 		}
 	}		
 	MatSetValues(GK, IEN.size() * 4, nodeList, IEN.size() * 4, nodeList, tmpGK, ADD_VALUES);
-	delete nodeList;
-	delete tmpGK;	
+	delete[] nodeList;
+	delete[] tmpGK;
 }
 
 void NS_3Dsteady::ResidualAssembly(vector<array<double, 4>> &Re, const vector<int>& IEN, Vec& GR)
@@ -612,11 +626,11 @@ void NS_3Dsteady::ResidualAssembly(vector<array<double, 4>> &Re, const vector<in
 	}
 	
 	VecSetValues(GR, IEN.size() * 4, nodeList, tmpGR, ADD_VALUES);
-	delete  nodeList;
-	delete  tmpGR;
+	delete[] nodeList;
+	delete[] tmpGR;
 }
 
-void NS_3Dsteady::BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_bc, const vector<double> velocity_node, const vector<double> pressure_node)
+void NS_3Dsteady::BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_bc, const vector<double>& velocity_node, const vector<double>& pressure_node)
 {
 	/*Build linear system in each process*/
 	int e;
@@ -788,7 +802,8 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 		}
 	
 		/*Solving the equation*/
-		KSPSolve(ksp, GR, temp_solution);
+		ierr = KSPSolve(ksp, GR, temp_solution);
+		if (ierr) MPI_Abort(comm, ierr);
 		KSPView(ksp, PETSC_VIEWER_STDOUT_WORLD);
 		PetscPrintf(PETSC_COMM_WORLD, "------------------------------\n");
 		PetscInt its;
@@ -797,6 +812,7 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 		KSPConvergedReason reason;
 		KSPGetConvergedReason(ksp, &reason);
 		PetscPrintf(PETSC_COMM_WORLD, "KSPConvergedReason: %D\n", reason);
+		if (reason <= 0) MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
 		t1 = time(NULL);
 		PetscPrintf(PETSC_COMM_WORLD, "Done Solving with time: %d \n", t1 - t0);
 

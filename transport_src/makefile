@@ -1,8 +1,13 @@
-include ${PETSC_DIR}/lib/petsc/conf/variables
+ifndef PETSC_DIR
+$(error PETSC_DIR must point to a PETSc installation)
+endif
+PETSC_ARCH ?= arch-linux-c-opt
+include ${PETSC_DIR}/${PETSC_ARCH}/lib/petsc/conf/petscvariables
 #include ${PETSC_DIR}/lib/petsc/conf/rules
 #include ${PETSC_DIR}/lib/petsc/conf/test
-Compiler=mpiicpc
-CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS}  ${PSOURCECXX}  -std=c++11 -qopenmp -Wall
+# Compiler=mpiicpc
+Compiler ?= mpicxx
+CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS} ${PSOURCECXX} -std=c++11 -fopenmp -Wall -O3 -DNDEBUG
 #-D_GLIBCXX_USE_CXX11_ABI=0
 
 all: transport
@@ -24,4 +29,3 @@ main.o: main.cpp
 
 clean:
 	rm *o transport
-

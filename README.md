@@ -32,7 +32,7 @@ User should follow the steps to finish the whole simulation workflow:
     * ratio_noisesmooth:  set noise smooth ratio, range: 0 to 1
     * seg_length:         set the Bezier smooth segments length, the value mainly depends on the neuron scale
     * ratio_refine:       set the parameter used to calculate the refinement around bifurcation region range: 0 to 1 
-3. To obtain a good quality mesh, user needs to try several parameter settings for mesh generation. User is recommended to check the scaled Jacobian of the mesh in Paraview before using it in simulation. It's better to make sure the minimum scaled Jacobian is bigger than 0.1.
+3. `Hexmesh_main.m` checks every hexahedron at its corners and four Gauss points per axis, limits unsafe bifurcation-point moves, and stops before writing an invalid mesh. The built-in acceptance floor is scaled Jacobian `1e-3`; for production, also inspect the mesh in ParaView and target a minimum scaled Jacobian above `0.1` when practical.
           
 ### 2. spline_src (C++)
 

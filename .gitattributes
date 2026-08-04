@@ -1,0 +1,2 @@
+meshgeneration/*.m whitespace=cr-at-eol
+meshgeneration/**/*.m whitespace=cr-at-eol

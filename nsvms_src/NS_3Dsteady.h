@@ -70,9 +70,9 @@ private:
 	void PointFormHess(vector<array<array<double, 3>, 3>>& d2Ndx2, const vector<array<double, 4>> &U, double Value[4][3][3]);
 	void Tau(double J[3][3], double u[4], double &tauM, double &tauC);
 	void FineScale(double tauM, double tauC, double u[3], double u_x[3], double u_y[3], double u_z[3], double u_xx[3], double u_yy[3], double u_zz[3], double p, double p_x, double p_y,double p_z, double u_s[3], double &p_s);
-	void Residual(vector<double>& Nx, vector<array<double, 3>>& dNdx, vector<array<array<double, 3>, 3>>& dN2dx2, double dudx[3][3], const double detJ, const vector<array<double, 4>> &U, vector<array<double, 4>> Re);
+	void Residual(vector<double>& Nx, vector<array<double, 3>>& dNdx, vector<array<array<double, 3>, 3>>& dN2dx2, double dudx[3][3], const double detJ, const vector<array<double, 4>>& U, vector<array<double, 4>>& Re);
 	void Tangent(vector<double> &Nx, vector<array<double, 3>>& dNdx, double dudx[3][3], const double detJ, const vector<array<double, 4>>& U, vector<array<vector<array<double, 4>>, 4>>& Ke);
-	void BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_bc, const vector<double> velocity_node, const vector<double> pressure_node);
+	void BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_bc, const vector<double>& velocity_node, const vector<double>& pressure_node);
 	void ApplyBoundaryCondition(const double bc_value, int pt_num, int variable_num, vector<array<vector<array<double, 4>>, 4>>& Ke, vector<array<double, 4>> &Re);
 	void MatrixAssembly(vector<array<vector<array<double, 4>>, 4>>& Ke, const vector<int>& IEN, Mat& GK);
 	void ResidualAssembly(vector<array<double,4>> &Re, const vector<int>& IEN, Vec& GR);
