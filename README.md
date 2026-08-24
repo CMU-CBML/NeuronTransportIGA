@@ -4,7 +4,7 @@ NeuronTransportIGA performs material transport simulation in complex geometry of
 ## Dependencies
 * *[TREES toolbox](http://www.treestoolbox.org/)* (install separately under `meshgeneration/`; it is not vendored in this repository)
 * *[Eigen](http://eigen.tuxfamily.org/index.php?title=Main_Page)*
-* *[METIS](http://glaros.dtc.umn.edu/gkhome/metis/metis/overview)*
+* *[METIS](https://github.com/KarypisLab/METIS)*
 * *[PETSc 3.6.1](https://www.mcs.anl.gov/petsc/)*
 
 ## User guide
@@ -60,22 +60,50 @@ User should follow the steps to finish the whole simulation workflow:
 ### 3. METIS (C++)
 
 * **Description:**
-    The open source library *[METIS](http://glaros.dtc.umn.edu/gkhome/metis/metis/overview)* is used to partition the mesh for parallel computing.
+    The stand-alone `mpmetis` program from
+    *[METIS](https://github.com/KarypisLab/METIS)* is used to partition the
+    mesh for parallel computing. The Navier-Stokes and transport solvers read
+    the partition file produced by `mpmetis`; they do not link directly to the
+    METIS library, so the METIS source tree should not be copied into this
+    repository.
+
+* **Finding or installing `mpmetis`:**
+    Check whether it is already available:
+
+    ` >> command -v mpmetis`
+
+    On PSC Bridges-2, the system installation is available at
+    `/usr/bin/mpmetis`. On other systems, install METIS using the local package
+    manager or follow the build instructions in the
+    *[official METIS repository](https://github.com/KarypisLab/METIS)*. Confirm
+    the installation with:
+
+    ` >> mpmetis -help`
 
 * **Input:**
     * bzmeshinfo.txt  (Bezier mesh information)
 * **Output:**
-    * bzmeshinfo.txt.epart.nparts (mesh partition file)
-* **To run：**
-    User can use the stand-alone program mpmetis in METIS library to partition a mesh into a specified number of parts.
+    * bzmeshinfo.txt.epart.nparts (element partition file used by this project)
+    * bzmeshinfo.txt.npart.nparts (node partition file, not used by this project)
+* **To run:**
+    Run `mpmetis` in the case directory after the spline stage has generated
+    `bzmeshinfo.txt`:
     
    ` >> mpmetis <meshfile> process_num` 
      
-   `process_num` is the number of parts that the mesh will be partitioned info
+   `process_num` is the number of parts into which the mesh will be
+   partitioned. It must match both the value passed to `mpiexec -np` and the
+   second argument passed to `nsvms` or `transport`.
     
     Example:
     
+    ` >> cd ../example/bifurcation/`
+
     ` >> mpmetis bzmeshinfo.txt 28`
+
+    This creates `bzmeshinfo.txt.epart.28`, which must remain in the case
+    directory when running either solver with 28 MPI processes. Generated
+    partition files are intentionally not committed to this repository.
         
 ### 4. nsvms_src (C++)
 
