@@ -6,17 +6,17 @@ UserSetting::UserSetting()
 
 void UserSetting::SetVariables(string fn_par, vector<double>& var, string &path_out)
 {
-	var.resize(12);
+	var.resize(13);
 	string fname(fn_par), stmp;
 	stringstream ss;
 	ifstream fin;
 	fin.open(fname);
 	if (fin.is_open())
 	{
-		for (int i = 0; i < 12; i++)
+		for (int i = 0; i < 13; i++)
 		{
 			fin >> stmp >> var[i];
-			if (i < 11)
+			if (i < 12)
 			{
 				ss << stmp << var[i] << "_";
 			}				

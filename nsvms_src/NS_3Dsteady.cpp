@@ -711,7 +711,12 @@ void NS_3Dsteady::BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const v
 				ApplyBoundaryCondition(uy_bc, i, 1, Ke, Re);
 				uz_bc = 0.0 - velocity_node[A * 3 + 2];
 				ApplyBoundaryCondition(uz_bc, i, 2, Ke, Re);
-			}	
+			}
+			if (cpts[A].label == 2) {
+				//anyoutlet
+				p_bc = 0.0;
+				ApplyBoundaryCondition(p_bc, i, 3, Ke, Re);
+			}
 		}
 
 		/*Start element vector assembly*/
@@ -773,7 +778,29 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 		t1 = time(NULL);
 		PetscPrintf(PETSC_COMM_WORLD, "Done Matrix Assembly with time: %d \n", t1 - t0);		
 		MPI_Barrier(comm);
+		
+		// ! Save GR and GK into txt file for visualization
+		// PetscViewer viewer1;
+		// PetscViewer viewer2;
+		// PetscViewerASCIIOpen(PETSC_COMM_WORLD, "matrix_output_GR.txt", &viewer1);
+		// VecView(GR, viewer1);
+		// PetscViewerDestroy(&viewer1);
+		// PetscViewerASCIIOpen(PETSC_COMM_WORLD, "matrix_output_GK.txt", &viewer2);
+		// MatView(GK, viewer2);
+		// PetscViewerDestroy(&viewer2);
+		// MPI_Barrier(comm);
+
 		PetscPrintf(PETSC_COMM_WORLD, "Solving...\n");
+		// ! Check the approximate condition number of GK
+		PetscReal norm_fro, norm_inv;
+		MatNorm(GK, NORM_FROBENIUS, &norm_fro);      // Frobenius 范数
+		MatNorm(GK, NORM_1, &norm_inv);            // 1-范数（需近似逆矩阵）
+		PetscPrintf(PETSC_COMM_WORLD, "Approx condition numer: %g\n", norm_fro * norm_inv);
+
+		// ! Matshift to avoid singularity for GK (not helping much)
+		// MatShift(GK, 1e-8);  // 添加正则化项
+		// MatAssemblyBegin(GK, MAT_FINAL_ASSEMBLY);  // 重新组装（可选，但建议）
+		// MatAssemblyEnd(GK, MAT_FINAL_ASSEMBLY);
 
 		t0 = time(NULL);
 		/*Petsc KSP solver setting*/
@@ -800,7 +827,47 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 			KSPSetInitialGuessNonzero(subksp[i], PETSC_TRUE);
 			KSPSetPCSide(subksp[i], PC_RIGHT);
 		}
-	
+		// ! Following are the code that worked for NMO_66731
+		/*Petsc KSP solver setting*/
+		// KSPCreate(PETSC_COMM_WORLD, &ksp);
+		// KSPReset(ksp);
+		// KSPSetOperators(ksp, GK, GK);		
+		// KSPGetPC(ksp, &pc);
+		// PCSetType(pc, PCBJACOBI);
+		// KSPSetType(ksp, KSPGMRES);
+		// KSPGMRESSetRestart(ksp, 500);
+		// KSPSetInitialGuessNonzero(ksp, PETSC_TRUE);
+		// KSP *subksp;
+		// PC subpc;
+		// PetscInt first,nlocal;
+		// KSPSetTolerances(ksp, 1.e-12, PETSC_DEFAULT, PETSC_DEFAULT, 100000);
+		// KSPSetPCSide(ksp, PC_RIGHT);
+		// KSPSetFromOptions(ksp);
+		// KSPSetUp(ksp);
+		// PCBJacobiGetSubKSP(pc, &nlocal, &first, &subksp);
+		// for (int i = 0; i<nlocal; i++) {
+		// 	KSPGetPC(subksp[i], &subpc);		
+		// 	PCSetType(subpc, PCILU);
+		// 	KSPSetType(subksp[i], KSPGMRES);
+		// 	KSPSetInitialGuessNonzero(subksp[i], PETSC_FALSE);
+		// 	KSPSetTolerances(subksp[i], 1e-3, 1e-10, PETSC_DEFAULT, 30);
+		// 	PCFactorSetLevels(subpc, 1);  // ILU(1)
+		// 	PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);  // 避免零主元
+		// 	PCFactorSetShiftAmount(subpc, PETSC_DECIDE);  // 自動計算shift量
+		// 	KSPSetPCSide(subksp[i], PC_RIGHT);
+		// }
+
+		// ! Check norm of GR and GK. Check if nan or inf in GR and GK.
+		PetscReal gr_norm, mat_norm;
+		VecNorm(GR, NORM_INFINITY, &gr_norm);
+		MatNorm(GK, NORM_FROBENIUS, &mat_norm);
+		PetscPrintf(PETSC_COMM_WORLD, "GR Norm: %g\n", gr_norm);
+		PetscPrintf(PETSC_COMM_WORLD, "GK Norm: %g\n", mat_norm);
+		PetscReal cond;
+		if (PetscIsInfOrNanReal(gr_norm) || PetscIsInfOrNanReal(mat_norm)) {
+			PetscPrintf(PETSC_COMM_WORLD, "There are inf or nan in GR and GK\n");
+		}
+
 		/*Solving the equation*/
 		ierr = KSPSolve(ksp, GR, temp_solution);
 		if (ierr) MPI_Abort(comm, ierr);
@@ -815,6 +882,14 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 		if (reason <= 0) MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
 		t1 = time(NULL);
 		PetscPrintf(PETSC_COMM_WORLD, "Done Solving with time: %d \n", t1 - t0);
+
+		//! Check if there is nan or inf in the solution
+		PetscReal norm;
+		VecNorm(temp_solution, NORM_INFINITY, &norm);
+		if (PetscIsInfOrNanReal(norm)) {
+			PetscPrintf(PETSC_COMM_WORLD, "Solver result contains inf\n");
+			VecView(temp_solution, PETSC_VIEWER_STDOUT_WORLD);
+		}
 
 		/*Collect the solution from all processors*/
 		Vec temp_solution_seq;
@@ -849,7 +924,7 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 			VisualizeVTK_ControlMesh(cpts, tmesh, l, fn);
 		}
 		MPI_Barrier(comm);
-		VisualizeVTK_PhysicalDomain(l, fn + "final_physics");
+		// VisualizeVTK_PhysicalDomain(l, fn + "final_physics");
 	}
 	MatDestroy(&GK);
 	VecDestroy(&GR);
@@ -888,17 +963,17 @@ void NS_3Dsteady::VisualizeVTK_ControlMesh(const vector<Vertex3D>& spt, const ve
 		{
 			fout << "12\n";
 		}
-		fout << "POINT_DATA " << Vel.size() / 3 << "\nVECTORS VelocityField float\n";
+		fout << "POINT_DATA " << Vel.size() / 3 << "\nVECTORS VelocityField double\n";
 		for (uint i = 0; i<Vel.size() / 3; i++)
 		{
 			fout << Vel[i * 3] << " " << Vel[i * 3 + 1] << " " << Vel[i * 3 + 2] << "\n";
 		}
-		fout << "\nSCALARS VelocityMagnitude float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS VelocityMagnitude double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<Pre.size(); i++)
 		{
 			fout << sqrt(Vel[i * 3] * Vel[i * 3] + Vel[i * 3 + 1] * Vel[i * 3 + 1] + Vel[i * 3 + 2] * Vel[i * 3 + 2]) << "\n";
 		}
-		fout << "\nSCALARS Pressure float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS Pressure double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<Pre.size(); i++)
 		{
 			fout << Pre[i] << "\n";
@@ -1107,17 +1182,17 @@ void NS_3Dsteady::WriteVTK(const vector<array<double, 3>> spt, const vector<doub
 		{
 			fout << "12\n";
 		}
-		fout << "POINT_DATA " << sdisp.size() / 4 << "\nVECTORS VelocityField float\n";
+		fout << "POINT_DATA " << sdisp.size() / 4 << "\nVECTORS VelocityField double\n";
 		for (uint i = 0; i<sdisp.size() / 4; i++)
 		{
 			fout << sdisp[i * 4] << " " << sdisp[i * 4 + 1] << " " << sdisp[i * 4 + 2] << "\n";
 		}
-		fout << "\nSCALARS VelocityMagnitude float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS VelocityMagnitude double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<sdisp.size() / 4; i++)
 		{
 			fout << sqrt(sdisp[i * 4] * sdisp[i * 4] + sdisp[i * 4 + 1] * sdisp[i * 4 + 1] + sdisp[i * 4 + 2] * sdisp[i * 4 + 2]) << "\n";
 		}
-		fout << "\nSCALARS Pressure float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS Pressure double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<sdisp.size() / 4; i++)
 		{
 			fout << sdisp[4 * i + 3] << "\n";

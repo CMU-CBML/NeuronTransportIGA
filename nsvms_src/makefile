@@ -14,12 +14,12 @@ $(info ${CFLAGS})
 #-D_GLIBCXX_USE_CXX11_ABI=0
 all: nsvms
 
-nsvms: BasicDataStructure.o UserSetting.o NS_3Dsteady.o main.o
+nsvms: BasicDataStructure.o UserSetting.o NS_3Dsteady.o main.o 
 	$(Compiler) BasicDataStructure.o UserSetting.o NS_3Dsteady.o main.o -o nsvms ${PETSC_LIB} $(CFLAGS)
-
+	
 BasicDataStructure.o: BasicDataStructure.cpp
 	$(Compiler)	-c BasicDataStructure.cpp $(CFLAGS)
-
+	
 UserSetting.o: UserSetting.cpp
 	$(Compiler)	-c UserSetting.cpp $(CFLAGS)
 

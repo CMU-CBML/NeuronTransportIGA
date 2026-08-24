@@ -10,6 +10,8 @@ Compiler ?= mpicxx
 CFLAGS= ${PETSC_CC_INCLUDES} ${CXX_FLAGS} ${CXXFLAGS} ${CPPFLAGS} ${PSOURCECXX} -std=c++11 -fopenmp -Wall -O3 -DNDEBUG
 #-D_GLIBCXX_USE_CXX11_ABI=0
 
+$(info VAR is $(CFLAGS))
+
 all: transport
 
 transport: BasicDataStructure.o UserSetting.o Transport.o main.o 

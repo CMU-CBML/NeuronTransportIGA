@@ -12,6 +12,7 @@ User should follow the steps to finish the whole simulation workflow:
 (2) Input: *.swc (neuron skeleton information)	
 		  mesh_parameter.txt (parameter settings for generating the mesh)
   Output: controlmesh.vtk (control mesh file)
+		  initial_velocityfield.txt (velocity field that assume centerline v=1)
 		   
 (3) To run: (i)download TREES_Toolbox from: http://www.treestoolbox.org/ and put it inside ./meshgeneration directory.
             (ii)use TreeSmooth.m as the code to smooth neuron skeleton and generate *_smooth.swc file.
@@ -71,6 +72,7 @@ User should follow the steps to finish the whole simulation workflow:
 
 (4) To run: mpiexec -np process_num ./nsvms meshfilepath process_num
 		example: mpiexec -np 28 ./nsvms ../example/bifurcation/ 28
+		change to: /ocean/projects/eng170006p/thsieh1/petsc/arch-linux-c-debug/bin/mpiexec -np 28 ./nsvms ../example/bifurcation/ 28
 		
 5.transport_src (C++)
 (1) Description: this code is used to perform transport simulation and obtain concentration result.
@@ -88,6 +90,7 @@ User should follow the steps to finish the whole simulation workflow:
 
 (4) To run: mpiexec -np process_num ./transport meshfilepath process_num
 		example: mpiexec -np 28 ./transport ../example/bifurcation/ 28
+		change to: /ocean/projects/eng170006p/thsieh1/petsc/arch-linux-c-debug/bin/mpiexec -np 28 ./transport ../example/bifurcation/ 28
 
 The solver code uses parallel computation (MPI) to accelerate computation. 
 All result .vtk files are tested and can be opened in Paraview 5.4.0: https://www.paraview.org/

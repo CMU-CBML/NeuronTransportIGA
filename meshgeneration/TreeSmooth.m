@@ -1,5 +1,5 @@
-clc;
-clear;
+% clc;
+% clear;
 addpath(genpath(pwd));
 start_trees;
 %% User settings
@@ -13,7 +13,7 @@ start_trees;
 % io_path='..//example//movie5//'; % Figure 6
 % io_path='..//example//NMO_66731//';% Figure 7A
 % io_path='..//example//NMO_66748//';% Figure 7D
-io_path='..//example//NMO_00865//';% Figure 7G
+% io_path='..//example//NMO_00865//';% Figure 7G
 
 parameter_file=[io_path,'mesh_parameter.txt'];
 input_file=[io_path,'skeleton_initial.swc'];
@@ -131,6 +131,9 @@ branch_insert_vector=cell(ptnum,3);
 for i=1:n_sect
     start_index=sect_after(i,1);
     end_index=sect_after(i,2);
+    if start_index == end_index
+        continue;
+    end
     if(branch2(end_index) && branch2(start_index))
         mode=1;
     elseif(termination2(end_index))
