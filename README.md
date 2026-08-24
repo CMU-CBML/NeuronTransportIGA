@@ -101,6 +101,7 @@ User should follow the steps to finish the whole simulation workflow:
    ` >> mpiexec -np process_num ./nsvms <meshfilepath> process_num [max_nonlinear_iterations]`
    
    `process_num` is the number of processors used in simulation
+
    `max_nonlinear_iterations` is optional and defaults to 8. The solver checks
    the global nonlinear residual after every update, exits with an error if it
    does not converge, and writes velocity/pressure output only after convergence.
