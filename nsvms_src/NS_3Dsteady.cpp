@@ -754,19 +754,28 @@ void NS_3Dsteady::AssignProcessor(vector<vector<int>> &ele_proc)
 		ele_process.push_back(ele_proc[comRank][i]);
 }
 
-void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tmesh, const vector<array<double, 3>>& velocity_bc, string fn)
+void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tmesh, const vector<array<double, 3>>& velocity_bc, string fn, int max_nonlinear_iterations)
 {
-	
-	int n_iterator(1);
 	int l(0);
 	time_t t0, t1;	
 	vector<double> V_delta(3 * cpts.size()), P_delta(cpts.size());
-	
+	PetscReal initial_residual = -1.0;
+	bool converged = false;
+
 	ReadBezierElementProcess(fn);
-	for (l = 0; l<n_iterator; l++){
-	
-		PetscPrintf(PETSC_COMM_WORLD, "Iteration Step: %d\n", l);
-		/*Build Linear System*/
+
+	KSPCreate(PETSC_COMM_WORLD, &ksp);
+	KSPGetPC(ksp, &pc);
+	PCSetType(pc, PCBJACOBI);
+	KSPSetType(ksp, KSPGMRES);
+	KSPGMRESSetRestart(ksp, 500);
+	KSPSetInitialGuessNonzero(ksp, PETSC_FALSE);
+	KSPSetTolerances(ksp, 1.e-7, PETSC_DEFAULT, PETSC_DEFAULT, 100000);
+	KSPSetPCSide(ksp, PC_RIGHT);
+	KSPSetFromOptions(ksp);
+
+	for (l = 0; l <= max_nonlinear_iterations; l++){
+		PetscPrintf(PETSC_COMM_WORLD, "Nonlinear iteration: %d\n", l);
 		PetscPrintf(PETSC_COMM_WORLD, "Building Linear System...\n");	
 		MatZeroEntries(GK);
 		VecSet(GR, 0);		
@@ -776,125 +785,75 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 		PetscPrintf(PETSC_COMM_WORLD, "Done Vector Assembly...\n");
 		MatAssemblyEnd(GK, MAT_FINAL_ASSEMBLY);	
 		t1 = time(NULL);
-		PetscPrintf(PETSC_COMM_WORLD, "Done Matrix Assembly with time: %d \n", t1 - t0);		
+		PetscPrintf(PETSC_COMM_WORLD, "Done Matrix Assembly with time: %ld\n", (long)(t1 - t0));
 		MPI_Barrier(comm);
 		
-		// ! Save GR and GK into txt file for visualization
-		// PetscViewer viewer1;
-		// PetscViewer viewer2;
-		// PetscViewerASCIIOpen(PETSC_COMM_WORLD, "matrix_output_GR.txt", &viewer1);
-		// VecView(GR, viewer1);
-		// PetscViewerDestroy(&viewer1);
-		// PetscViewerASCIIOpen(PETSC_COMM_WORLD, "matrix_output_GK.txt", &viewer2);
-		// MatView(GK, viewer2);
-		// PetscViewerDestroy(&viewer2);
-		// MPI_Barrier(comm);
+		PetscReal residual_norm;
+		VecNorm(GR, NORM_2, &residual_norm);
+		if (PetscIsInfOrNanReal(residual_norm)) {
+			PetscPrintf(PETSC_COMM_WORLD, "Nonlinear residual contains inf or nan.\n");
+			MPI_Abort(comm, PETSC_ERR_FP);
+		}
+		if (initial_residual < 0.0)
+			initial_residual = residual_norm;
+		const PetscReal nonlinear_tolerance = std::max<PetscReal>(1.e-10, 1.e-5 * initial_residual);
+		PetscPrintf(PETSC_COMM_WORLD, "nonlinear=%d residual_l2=%g tolerance=%g\n",
+			l, (double)residual_norm, (double)nonlinear_tolerance);
+		if (residual_norm <= nonlinear_tolerance) {
+			converged = true;
+			PetscPrintf(PETSC_COMM_WORLD, "converged nonlinear=%d residual_l2=%g tolerance=%g\n",
+				l, (double)residual_norm, (double)nonlinear_tolerance);
+			break;
+		}
+		if (l == max_nonlinear_iterations)
+			break;
 
 		PetscPrintf(PETSC_COMM_WORLD, "Solving...\n");
-		// ! Check the approximate condition number of GK
-		PetscReal norm_fro, norm_inv;
-		MatNorm(GK, NORM_FROBENIUS, &norm_fro);      // Frobenius 范数
-		MatNorm(GK, NORM_1, &norm_inv);            // 1-范数（需近似逆矩阵）
-		PetscPrintf(PETSC_COMM_WORLD, "Approx condition numer: %g\n", norm_fro * norm_inv);
-
-		// ! Matshift to avoid singularity for GK (not helping much)
-		// MatShift(GK, 1e-8);  // 添加正则化项
-		// MatAssemblyBegin(GK, MAT_FINAL_ASSEMBLY);  // 重新组装（可选，但建议）
-		// MatAssemblyEnd(GK, MAT_FINAL_ASSEMBLY);
-
 		t0 = time(NULL);
-		/*Petsc KSP solver setting*/
-		KSPCreate(PETSC_COMM_WORLD, &ksp);
-		KSPReset(ksp);
 		KSPSetOperators(ksp, GK, GK);		
-		KSPGetPC(ksp, &pc);
-		PCSetType(pc, PCBJACOBI);
-		KSPSetType(ksp, KSPGMRES);
-		KSPGMRESSetRestart(ksp, 500);
-		KSPSetInitialGuessNonzero(ksp, PETSC_TRUE);
+		KSPSetUp(ksp);
 		KSP *subksp;
 		PC subpc;
-		PetscInt first,nlocal;
-		KSPSetTolerances(ksp, 1.e-7, PETSC_DEFAULT, PETSC_DEFAULT, 100000);
-		KSPSetPCSide(ksp, PC_RIGHT);
-		KSPSetFromOptions(ksp);
-		KSPSetUp(ksp);
+		PetscInt first, nlocal;
 		PCBJacobiGetSubKSP(pc, &nlocal, &first, &subksp);
-		for (int i = 0; i<nlocal; i++) {
+		for (int i = 0; i < nlocal; i++) {
 			KSPGetPC(subksp[i], &subpc);		
 			PCSetType(subpc, PCILU);
 			KSPSetType(subksp[i], KSPGMRES);
-			KSPSetInitialGuessNonzero(subksp[i], PETSC_TRUE);
+			KSPSetInitialGuessNonzero(subksp[i], PETSC_FALSE);
 			KSPSetPCSide(subksp[i], PC_RIGHT);
 		}
-		// ! Following are the code that worked for NMO_66731
-		/*Petsc KSP solver setting*/
-		// KSPCreate(PETSC_COMM_WORLD, &ksp);
-		// KSPReset(ksp);
-		// KSPSetOperators(ksp, GK, GK);		
-		// KSPGetPC(ksp, &pc);
-		// PCSetType(pc, PCBJACOBI);
-		// KSPSetType(ksp, KSPGMRES);
-		// KSPGMRESSetRestart(ksp, 500);
-		// KSPSetInitialGuessNonzero(ksp, PETSC_TRUE);
-		// KSP *subksp;
-		// PC subpc;
-		// PetscInt first,nlocal;
-		// KSPSetTolerances(ksp, 1.e-12, PETSC_DEFAULT, PETSC_DEFAULT, 100000);
-		// KSPSetPCSide(ksp, PC_RIGHT);
-		// KSPSetFromOptions(ksp);
-		// KSPSetUp(ksp);
-		// PCBJacobiGetSubKSP(pc, &nlocal, &first, &subksp);
-		// for (int i = 0; i<nlocal; i++) {
-		// 	KSPGetPC(subksp[i], &subpc);		
-		// 	PCSetType(subpc, PCILU);
-		// 	KSPSetType(subksp[i], KSPGMRES);
-		// 	KSPSetInitialGuessNonzero(subksp[i], PETSC_FALSE);
-		// 	KSPSetTolerances(subksp[i], 1e-3, 1e-10, PETSC_DEFAULT, 30);
-		// 	PCFactorSetLevels(subpc, 1);  // ILU(1)
-		// 	PCFactorSetShiftType(subpc, MAT_SHIFT_NONZERO);  // 避免零主元
-		// 	PCFactorSetShiftAmount(subpc, PETSC_DECIDE);  // 自動計算shift量
-		// 	KSPSetPCSide(subksp[i], PC_RIGHT);
-		// }
+		VecSet(temp_solution, 0.0);
 
-		// ! Check norm of GR and GK. Check if nan or inf in GR and GK.
-		PetscReal gr_norm, mat_norm;
-		VecNorm(GR, NORM_INFINITY, &gr_norm);
-		MatNorm(GK, NORM_FROBENIUS, &mat_norm);
-		PetscPrintf(PETSC_COMM_WORLD, "GR Norm: %g\n", gr_norm);
-		PetscPrintf(PETSC_COMM_WORLD, "GK Norm: %g\n", mat_norm);
-		PetscReal cond;
-		if (PetscIsInfOrNanReal(gr_norm) || PetscIsInfOrNanReal(mat_norm)) {
-			PetscPrintf(PETSC_COMM_WORLD, "There are inf or nan in GR and GK\n");
-		}
-
-		/*Solving the equation*/
 		ierr = KSPSolve(ksp, GR, temp_solution);
-		if (ierr) MPI_Abort(comm, ierr);
-		KSPView(ksp, PETSC_VIEWER_STDOUT_WORLD);
-		PetscPrintf(PETSC_COMM_WORLD, "------------------------------\n");
+		if (ierr)
+			MPI_Abort(comm, ierr);
 		PetscInt its;
 		KSPGetIterationNumber(ksp, &its);
-		PetscPrintf(PETSC_COMM_WORLD, "iterations %d\n", its);
 		KSPConvergedReason reason;
 		KSPGetConvergedReason(ksp, &reason);
-		PetscPrintf(PETSC_COMM_WORLD, "KSPConvergedReason: %D\n", reason);
-		if (reason <= 0) MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
-		t1 = time(NULL);
-		PetscPrintf(PETSC_COMM_WORLD, "Done Solving with time: %d \n", t1 - t0);
-
-		//! Check if there is nan or inf in the solution
-		PetscReal norm;
-		VecNorm(temp_solution, NORM_INFINITY, &norm);
-		if (PetscIsInfOrNanReal(norm)) {
-			PetscPrintf(PETSC_COMM_WORLD, "Solver result contains inf\n");
-			VecView(temp_solution, PETSC_VIEWER_STDOUT_WORLD);
+		if (reason <= 0) {
+			PetscPrintf(PETSC_COMM_WORLD,
+				"Linear solve failed at nonlinear=%d reason=%d\n", l, (int)reason);
+			MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
 		}
+		PetscReal linear_residual;
+		KSPGetResidualNorm(ksp, &linear_residual);
+		t1 = time(NULL);
 
-		/*Collect the solution from all processors*/
+		PetscReal update_norm;
+		VecNorm(temp_solution, NORM_2, &update_norm);
+		if (PetscIsInfOrNanReal(update_norm)) {
+			PetscPrintf(PETSC_COMM_WORLD, "Solver update contains inf or nan.\n");
+			MPI_Abort(comm, PETSC_ERR_FP);
+		}
+		PetscPrintf(PETSC_COMM_WORLD,
+			"linear_iterations=%d linear_residual=%g update_l2=%g solve_time=%ld\n",
+			(int)its, (double)linear_residual, (double)update_norm, (long)(t1 - t0));
+
 		Vec temp_solution_seq;
 		VecScatter ctx;
-		PetscScalar    *_a;
+		PetscScalar *_a;
 		VecScatterCreateToAll(temp_solution, &ctx, &temp_solution_seq);
 		VecScatterBegin(ctx, temp_solution, temp_solution_seq, INSERT_VALUES, SCATTER_FORWARD);
 		VecScatterEnd(ctx, temp_solution, temp_solution_seq, INSERT_VALUES, SCATTER_FORWARD);
@@ -918,22 +877,28 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 			Pre[i] += P_delta[i];
 		}
 		MPI_Barrier(comm);
-		/*Visualize the result*/
-		if (comRank == 0){
-			cout << "Visualizing...\n";
-			VisualizeVTK_ControlMesh(cpts, tmesh, l, fn);
-		}
-		MPI_Barrier(comm);
-		// VisualizeVTK_PhysicalDomain(l, fn + "final_physics");
 	}
+
+	if (!converged)
+		PetscPrintf(PETSC_COMM_WORLD,
+			"Navier-Stokes nonlinear solve did not converge after %d updates.\n",
+			max_nonlinear_iterations);
+
+	if (converged && comRank == 0){
+		cout << "Visualizing...\n";
+		VisualizeVTK_ControlMesh(cpts, tmesh, l, fn);
+	}
+	MPI_Barrier(comm);
+
 	MatDestroy(&GK);
 	VecDestroy(&GR);
 	VecDestroy(&temp_solution);
 	KSPDestroy(&ksp);
 
 	MPI_Barrier(comm);
+	if (!converged)
+		MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
 }
-
 void NS_3Dsteady::VisualizeVTK_ControlMesh(const vector<Vertex3D>& spt, const vector<Element3D>& mesh, int step, string fn)
 {
 	stringstream ss;

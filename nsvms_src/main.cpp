@@ -15,7 +15,7 @@ static char help[] = "Solve 3D steady Navier Stokes Equation\n";
 int main(int argc, char **argv)
 {
 
-	if (argc == 3) 
+	if (argc == 3 || argc == 4)
 	{
 		stringstream ss, stmp;
 		string path;
@@ -23,6 +23,11 @@ int main(int argc, char **argv)
 		ss >> path;
 		stmp << argv[2];
 		int n_process = atoi(argv[2]);
+		int max_nonlinear_iterations = argc == 4 ? atoi(argv[3]) : 8;
+		if (n_process <= 0 || max_nonlinear_iterations <= 0) {
+			cerr << "PROCESS_NUM and MAX_NONLINEAR_ITERATIONS must be positive.\n";
+			return 1;
+		}
 
 		int rank, nProcs;
 		PetscErrorCode ierr;
@@ -59,15 +64,16 @@ int main(int argc, char **argv)
 		NS_3Dsteady* NavierStokes3d = new NS_3Dsteady;
 		NavierStokes3d->InitializeProblem(cpts.size(), n_bzmesh, Vel0, Pre0, var);
 		NavierStokes3d->AssignProcessor(ele_process);
-		NavierStokes3d->Run(cpts, tmesh, velocity_node, path);
+		NavierStokes3d->Run(cpts, tmesh, velocity_node, path, max_nonlinear_iterations);
 		PetscPrintf(PETSC_COMM_WORLD, "Done!\n");
+		delete NavierStokes3d;
+		delete user;
 		ierr = PetscFinalize(); CHKERRQ(ierr);
 	}
-	else if (argc > 3) {
-		cout << "Too many arguments.\n";
-	}
 	else {
-		cout << "Two argument expected.\n";
+		cerr << "Usage: " << argv[0] << " CASE_DIR PROCESS_NUM [MAX_NONLINEAR_ITERATIONS]\n";
+		return 1;
 	}
+
 	return 0;
 }

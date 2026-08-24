@@ -86,7 +86,7 @@ public:
 	/*Preprocessing*/
 	void InitializeProblem(const int ndof, const int n_bz, const vector<double>& Vel0, const vector<double>& Pre0, const vector<double>& var);
 	void AssignProcessor(vector<vector<int>> &ele_proc);
-	void Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tmesh, const vector<array<double, 3>>& velocity_bc, string fn);
+	void Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tmesh, const vector<array<double, 3>>& velocity_bc, string fn, int max_nonlinear_iterations);
 };
 
 #endif
