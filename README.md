@@ -2,7 +2,7 @@
 NeuronTransportIGA performs material transport simulation in complex geometry of neurons using isogeometric analysis (IGA)
 
 ## Dependencies
-* *[TREES toolbox](http://www.treestoolbox.org/)*
+* *[TREES toolbox](http://www.treestoolbox.org/)* (install separately under `meshgeneration/`; it is not vendored in this repository)
 * *[Eigen](http://eigen.tuxfamily.org/index.php?title=Main_Page)*
 * *[METIS](http://glaros.dtc.umn.edu/gkhome/metis/metis/overview)*
 * *[PETSc 3.6.1](https://www.mcs.anl.gov/petsc/)*
@@ -141,5 +141,21 @@ User should follow the steps to finish the whole simulation workflow:
 The solver code uses parallel computation (MPI) to accelerate computation. 
 All result .vtk files are tested and can be opened in *[Paraview 5.4.0](https://www.paraview.org/)*
 
-In `./example` folder, we provide all the input files for generating the result in our paper. For the single bifurcation neurite model, we provide all the intermediate output files in `./example/bifurcation/`. User can use this model to learn how to run the whole package.
+## Reproducible examples
+
+Each case under `example/` contains only the small source inputs needed to
+rebuild it:
+
+* `mesh_parameter.txt`
+* `simulation_parameter.txt`
+* `skeleton_initial.swc`
+* `skeleton_smooth.swc`
+
+The smoothed skeleton is retained so mesh generation can be reproduced either
+from the original skeleton or directly from the reviewed smoothing result.
+Generated control meshes, initial velocity fields, Bezier extraction data,
+METIS partitions, solver velocity fields, movies, and visualization output are
+intentionally not versioned. Run the workflow above to regenerate them. In
+particular, the direct solver commands require the mesh-generation, spline, and
+partitioning stages to have completed first.
 
