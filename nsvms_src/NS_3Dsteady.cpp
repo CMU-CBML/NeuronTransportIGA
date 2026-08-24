@@ -57,6 +57,9 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 		fin_cmat >> neles;
 		bzmesh_process.resize(ele_process.size());
 		for (int i = 0; i<neles; i++){
+			if (add >= ele_process.size()){
+				break;
+			}
 			if (i == ele_process[add]){
 				fin_cmat >> itmp >> nfunctions >> bzmesh_process[add].type;
 				bzmesh_process[add].cmat.resize(nfunctions);
@@ -79,6 +82,10 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 						fin_cmat >> stmp;
 			}
 		}
+		if (!fin_cmat) {
+			PetscPrintf(PETSC_COMM_WORLD, "Invalid or truncated extraction file: %s\n", fname_cmat.c_str());
+			MPI_Abort(comm, PETSC_ERR_FILE_UNEXPECTED);
+		}
 		fin_cmat.close();
 		PetscPrintf(PETSC_COMM_WORLD, "Bezier Matrices Loaded!\n");
 	}
@@ -94,6 +101,9 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 		fin_bzpt >> npts;
 		getline(fin_bzpt, stmp);
 		for (int e = 0; e < neles; e++)	{
+			if (add >= ele_process.size()){
+				break;
+			}
 			if (e == ele_process[add]){
 				bzmesh_process[add].pts.resize(bzpt_num);
 				for (int i = 0; i < bzpt_num; i++){
@@ -105,6 +115,10 @@ void NS_3Dsteady::ReadBezierElementProcess(string fn)
 				for (int i = 0; i < bzpt_num; i++)
 					fin_bzpt >> stmp >> stmp >> stmp;
 			}
+		}
+		if (!fin_bzpt) {
+			PetscPrintf(PETSC_COMM_WORLD, "Invalid or truncated Bezier-point file: %s\n", fname_bzpt.c_str());
+			MPI_Abort(comm, PETSC_ERR_FILE_UNEXPECTED);
 		}
 		fin_bzpt.close();
 		PetscPrintf(PETSC_COMM_WORLD, "Bezier Points Loaded!\n");
@@ -421,7 +435,7 @@ void NS_3Dsteady::FineScale(double tauM, double tauC, double u[3], double u_x[3]
 	p_s *= -tauC;
 }
 
-void NS_3Dsteady::Residual(vector<double>& Nx, vector<array<double, 3>>& dNdx, vector<array<array<double, 3>, 3>>& dN2dx2, double dudx[3][3], const double detJ, const vector<array<double, 4>> &U, vector<array<double, 4>> Re)
+void NS_3Dsteady::Residual(vector<double>& Nx, vector<array<double, 3>>& dNdx, vector<array<array<double, 3>, 3>>& dN2dx2, double dudx[3][3], const double detJ, const vector<array<double, 4>>& U, vector<array<double, 4>>& Re)
 {
 	/*calculate residual of the equation*/
 	double U_t[4], UU[4];
@@ -589,8 +603,8 @@ void NS_3Dsteady::MatrixAssembly(vector<array<vector<array<double, 4>>, 4>>& Ke,
 		}
 	}		
 	MatSetValues(GK, IEN.size() * 4, nodeList, IEN.size() * 4, nodeList, tmpGK, ADD_VALUES);
-	delete nodeList;
-	delete tmpGK;	
+	delete[] nodeList;
+	delete[] tmpGK;
 }
 
 void NS_3Dsteady::ResidualAssembly(vector<array<double, 4>> &Re, const vector<int>& IEN, Vec& GR)
@@ -612,11 +626,11 @@ void NS_3Dsteady::ResidualAssembly(vector<array<double, 4>> &Re, const vector<in
 	}
 	
 	VecSetValues(GR, IEN.size() * 4, nodeList, tmpGR, ADD_VALUES);
-	delete  nodeList;
-	delete  tmpGR;
+	delete[] nodeList;
+	delete[] tmpGR;
 }
 
-void NS_3Dsteady::BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_bc, const vector<double> velocity_node, const vector<double> pressure_node)
+void NS_3Dsteady::BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_bc, const vector<double>& velocity_node, const vector<double>& pressure_node)
 {
 	/*Build linear system in each process*/
 	int e;
@@ -697,7 +711,12 @@ void NS_3Dsteady::BuildLinearSystemProcess(const vector<Vertex3D>& cpts, const v
 				ApplyBoundaryCondition(uy_bc, i, 1, Ke, Re);
 				uz_bc = 0.0 - velocity_node[A * 3 + 2];
 				ApplyBoundaryCondition(uz_bc, i, 2, Ke, Re);
-			}	
+			}
+			if (cpts[A].label == 2) {
+				//anyoutlet
+				p_bc = 0.0;
+				ApplyBoundaryCondition(p_bc, i, 3, Ke, Re);
+			}
 		}
 
 		/*Start element vector assembly*/
@@ -735,19 +754,28 @@ void NS_3Dsteady::AssignProcessor(vector<vector<int>> &ele_proc)
 		ele_process.push_back(ele_proc[comRank][i]);
 }
 
-void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tmesh, const vector<array<double, 3>>& velocity_bc, string fn)
+void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tmesh, const vector<array<double, 3>>& velocity_bc, string fn, int max_nonlinear_iterations)
 {
-	
-	int n_iterator(1);
 	int l(0);
 	time_t t0, t1;	
 	vector<double> V_delta(3 * cpts.size()), P_delta(cpts.size());
-	
+	PetscReal initial_residual = -1.0;
+	bool converged = false;
+
 	ReadBezierElementProcess(fn);
-	for (l = 0; l<n_iterator; l++){
-	
-		PetscPrintf(PETSC_COMM_WORLD, "Iteration Step: %d\n", l);
-		/*Build Linear System*/
+
+	KSPCreate(PETSC_COMM_WORLD, &ksp);
+	KSPGetPC(ksp, &pc);
+	PCSetType(pc, PCBJACOBI);
+	KSPSetType(ksp, KSPGMRES);
+	KSPGMRESSetRestart(ksp, 500);
+	KSPSetInitialGuessNonzero(ksp, PETSC_FALSE);
+	KSPSetTolerances(ksp, 1.e-7, PETSC_DEFAULT, PETSC_DEFAULT, 100000);
+	KSPSetPCSide(ksp, PC_RIGHT);
+	KSPSetFromOptions(ksp);
+
+	for (l = 0; l <= max_nonlinear_iterations; l++){
+		PetscPrintf(PETSC_COMM_WORLD, "Nonlinear iteration: %d\n", l);
 		PetscPrintf(PETSC_COMM_WORLD, "Building Linear System...\n");	
 		MatZeroEntries(GK);
 		VecSet(GR, 0);		
@@ -757,53 +785,75 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 		PetscPrintf(PETSC_COMM_WORLD, "Done Vector Assembly...\n");
 		MatAssemblyEnd(GK, MAT_FINAL_ASSEMBLY);	
 		t1 = time(NULL);
-		PetscPrintf(PETSC_COMM_WORLD, "Done Matrix Assembly with time: %d \n", t1 - t0);		
+		PetscPrintf(PETSC_COMM_WORLD, "Done Matrix Assembly with time: %ld\n", (long)(t1 - t0));
 		MPI_Barrier(comm);
-		PetscPrintf(PETSC_COMM_WORLD, "Solving...\n");
+		
+		PetscReal residual_norm;
+		VecNorm(GR, NORM_2, &residual_norm);
+		if (PetscIsInfOrNanReal(residual_norm)) {
+			PetscPrintf(PETSC_COMM_WORLD, "Nonlinear residual contains inf or nan.\n");
+			MPI_Abort(comm, PETSC_ERR_FP);
+		}
+		if (initial_residual < 0.0)
+			initial_residual = residual_norm;
+		const PetscReal nonlinear_tolerance = std::max<PetscReal>(1.e-10, 1.e-5 * initial_residual);
+		PetscPrintf(PETSC_COMM_WORLD, "nonlinear=%d residual_l2=%g tolerance=%g\n",
+			l, (double)residual_norm, (double)nonlinear_tolerance);
+		if (residual_norm <= nonlinear_tolerance) {
+			converged = true;
+			PetscPrintf(PETSC_COMM_WORLD, "converged nonlinear=%d residual_l2=%g tolerance=%g\n",
+				l, (double)residual_norm, (double)nonlinear_tolerance);
+			break;
+		}
+		if (l == max_nonlinear_iterations)
+			break;
 
+		PetscPrintf(PETSC_COMM_WORLD, "Solving...\n");
 		t0 = time(NULL);
-		/*Petsc KSP solver setting*/
-		KSPCreate(PETSC_COMM_WORLD, &ksp);
-		KSPReset(ksp);
 		KSPSetOperators(ksp, GK, GK);		
-		KSPGetPC(ksp, &pc);
-		PCSetType(pc, PCBJACOBI);
-		KSPSetType(ksp, KSPGMRES);
-		KSPGMRESSetRestart(ksp, 500);
-		KSPSetInitialGuessNonzero(ksp, PETSC_TRUE);
+		KSPSetUp(ksp);
 		KSP *subksp;
 		PC subpc;
-		PetscInt first,nlocal;
-		KSPSetTolerances(ksp, 1.e-7, PETSC_DEFAULT, PETSC_DEFAULT, 100000);
-		KSPSetPCSide(ksp, PC_RIGHT);
-		KSPSetFromOptions(ksp);
-		KSPSetUp(ksp);
+		PetscInt first, nlocal;
 		PCBJacobiGetSubKSP(pc, &nlocal, &first, &subksp);
-		for (int i = 0; i<nlocal; i++) {
+		for (int i = 0; i < nlocal; i++) {
 			KSPGetPC(subksp[i], &subpc);		
 			PCSetType(subpc, PCILU);
 			KSPSetType(subksp[i], KSPGMRES);
-			KSPSetInitialGuessNonzero(subksp[i], PETSC_TRUE);
+			KSPSetInitialGuessNonzero(subksp[i], PETSC_FALSE);
 			KSPSetPCSide(subksp[i], PC_RIGHT);
 		}
-	
-		/*Solving the equation*/
-		KSPSolve(ksp, GR, temp_solution);
-		KSPView(ksp, PETSC_VIEWER_STDOUT_WORLD);
-		PetscPrintf(PETSC_COMM_WORLD, "------------------------------\n");
+		VecSet(temp_solution, 0.0);
+
+		ierr = KSPSolve(ksp, GR, temp_solution);
+		if (ierr)
+			MPI_Abort(comm, ierr);
 		PetscInt its;
 		KSPGetIterationNumber(ksp, &its);
-		PetscPrintf(PETSC_COMM_WORLD, "iterations %d\n", its);
 		KSPConvergedReason reason;
 		KSPGetConvergedReason(ksp, &reason);
-		PetscPrintf(PETSC_COMM_WORLD, "KSPConvergedReason: %D\n", reason);
+		if (reason <= 0) {
+			PetscPrintf(PETSC_COMM_WORLD,
+				"Linear solve failed at nonlinear=%d reason=%d\n", l, (int)reason);
+			MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
+		}
+		PetscReal linear_residual;
+		KSPGetResidualNorm(ksp, &linear_residual);
 		t1 = time(NULL);
-		PetscPrintf(PETSC_COMM_WORLD, "Done Solving with time: %d \n", t1 - t0);
 
-		/*Collect the solution from all processors*/
+		PetscReal update_norm;
+		VecNorm(temp_solution, NORM_2, &update_norm);
+		if (PetscIsInfOrNanReal(update_norm)) {
+			PetscPrintf(PETSC_COMM_WORLD, "Solver update contains inf or nan.\n");
+			MPI_Abort(comm, PETSC_ERR_FP);
+		}
+		PetscPrintf(PETSC_COMM_WORLD,
+			"linear_iterations=%d linear_residual=%g update_l2=%g solve_time=%ld\n",
+			(int)its, (double)linear_residual, (double)update_norm, (long)(t1 - t0));
+
 		Vec temp_solution_seq;
 		VecScatter ctx;
-		PetscScalar    *_a;
+		PetscScalar *_a;
 		VecScatterCreateToAll(temp_solution, &ctx, &temp_solution_seq);
 		VecScatterBegin(ctx, temp_solution, temp_solution_seq, INSERT_VALUES, SCATTER_FORWARD);
 		VecScatterEnd(ctx, temp_solution, temp_solution_seq, INSERT_VALUES, SCATTER_FORWARD);
@@ -827,22 +877,28 @@ void NS_3Dsteady::Run(const vector<Vertex3D>& cpts, const vector<Element3D>& tme
 			Pre[i] += P_delta[i];
 		}
 		MPI_Barrier(comm);
-		/*Visualize the result*/
-		if (comRank == 0){
-			cout << "Visualizing...\n";
-			VisualizeVTK_ControlMesh(cpts, tmesh, l, fn);
-		}
-		MPI_Barrier(comm);
-		VisualizeVTK_PhysicalDomain(l, fn + "final_physics");
 	}
+
+	if (!converged)
+		PetscPrintf(PETSC_COMM_WORLD,
+			"Navier-Stokes nonlinear solve did not converge after %d updates.\n",
+			max_nonlinear_iterations);
+
+	if (converged && comRank == 0){
+		cout << "Visualizing...\n";
+		VisualizeVTK_ControlMesh(cpts, tmesh, l, fn);
+	}
+	MPI_Barrier(comm);
+
 	MatDestroy(&GK);
 	VecDestroy(&GR);
 	VecDestroy(&temp_solution);
 	KSPDestroy(&ksp);
 
 	MPI_Barrier(comm);
+	if (!converged)
+		MPI_Abort(comm, PETSC_ERR_NOT_CONVERGED);
 }
-
 void NS_3Dsteady::VisualizeVTK_ControlMesh(const vector<Vertex3D>& spt, const vector<Element3D>& mesh, int step, string fn)
 {
 	stringstream ss;
@@ -872,17 +928,17 @@ void NS_3Dsteady::VisualizeVTK_ControlMesh(const vector<Vertex3D>& spt, const ve
 		{
 			fout << "12\n";
 		}
-		fout << "POINT_DATA " << Vel.size() / 3 << "\nVECTORS VelocityField float\n";
+		fout << "POINT_DATA " << Vel.size() / 3 << "\nVECTORS VelocityField double\n";
 		for (uint i = 0; i<Vel.size() / 3; i++)
 		{
 			fout << Vel[i * 3] << " " << Vel[i * 3 + 1] << " " << Vel[i * 3 + 2] << "\n";
 		}
-		fout << "\nSCALARS VelocityMagnitude float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS VelocityMagnitude double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<Pre.size(); i++)
 		{
 			fout << sqrt(Vel[i * 3] * Vel[i * 3] + Vel[i * 3 + 1] * Vel[i * 3 + 1] + Vel[i * 3 + 2] * Vel[i * 3 + 2]) << "\n";
 		}
-		fout << "\nSCALARS Pressure float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS Pressure double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<Pre.size(); i++)
 		{
 			fout << Pre[i] << "\n";
@@ -1091,17 +1147,17 @@ void NS_3Dsteady::WriteVTK(const vector<array<double, 3>> spt, const vector<doub
 		{
 			fout << "12\n";
 		}
-		fout << "POINT_DATA " << sdisp.size() / 4 << "\nVECTORS VelocityField float\n";
+		fout << "POINT_DATA " << sdisp.size() / 4 << "\nVECTORS VelocityField double\n";
 		for (uint i = 0; i<sdisp.size() / 4; i++)
 		{
 			fout << sdisp[i * 4] << " " << sdisp[i * 4 + 1] << " " << sdisp[i * 4 + 2] << "\n";
 		}
-		fout << "\nSCALARS VelocityMagnitude float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS VelocityMagnitude double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<sdisp.size() / 4; i++)
 		{
 			fout << sqrt(sdisp[i * 4] * sdisp[i * 4] + sdisp[i * 4 + 1] * sdisp[i * 4 + 1] + sdisp[i * 4 + 2] * sdisp[i * 4 + 2]) << "\n";
 		}
-		fout << "\nSCALARS Pressure float 1\nLOOKUP_TABLE default\n";
+		fout << "\nSCALARS Pressure double 1\nLOOKUP_TABLE default\n";
 		for (uint i = 0; i<sdisp.size() / 4; i++)
 		{
 			fout << sdisp[4 * i + 3] << "\n";

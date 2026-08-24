@@ -49,14 +49,14 @@ private:
 	void BasisFunction(double u, double v, double w, const vector<array<double, 3>>& pt, double Nx[bzpt_num], double dNdx[bzpt_num][dim], double dudx[3][3], double& detJ);
 	void BasisFunction(double u, double v, double w, const vector<array<double, 3>>& pt, const vector<array<double, 64>> &cmat, vector<double> &Nx, vector<array<double, 3>> &dNdx, double dudx[3][3], double& detJ);
 	void WeightingFunction(const double velocity[3], const double& s, const double& tau, const vector<double> &Nx, const vector<array<double, 3>> &dNdx, vector<double> &Wx);
-	void ElementValue(const vector<double> &Nx, const vector<double> value_node, double &value);
+	void ElementValue(const vector<double> &Nx, const vector<double>& value_node, double &value);
 	void ElementVelocity(const vector<double> &Nx, const vector<array<double, 3>>& v_node, double v_tmp[3]);
 	void Tangent(const int nen, vector<double>& Nx, vector<double>& Npx, vector<double>& Nmx, vector<array<double, 3>>& dNdx, double vp[3], double vm[3], double detJ, vector<vector<double>>& EMatrixSolve);
 	void Residual(const int nen, const double CA, const double Nplus, const double Nminus, const vector<double> &Nx, const vector<double> &Npx, const vector<double> &Nmx, const double detJ, vector<double> &EVectorSolve);
 	void ApplyBoundaryCondition(const double bc_value, int pt_num, int variable_num, vector<vector<double>>& EMatrixSolve, vector<double>& EVectorSolve);
 	void MatrixAssembly(vector<vector<double>>& EMatrixSolve, const vector<int>& IEN, Mat& GK);
 	void ResidualAssembly(vector<double>& EVectorSolve, const vector<int>& IEN, Vec& GR);
-	void BuildLinearSystemProcess(const vector<Element3D>& tmesh, const vector<Vertex3D> &cpts, const vector<array<double, 3>> velocity_node, const double Vplus, const double Vminus);
+	void BuildLinearSystemProcess(const vector<Element3D>& tmesh, const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_node, const double Vplus, const double Vminus);
 	
 	void ConcentrationCal_Coupling_Bezier(double u, double v, double w, const Element3D& bzel, double pt[3], double& disp, double dudx[3], double& detJ);
 	void VisualizeVTK_ControlMesh(const vector<Vertex3D>& pts, const vector<Element3D>& mesh, int step, string fn);
@@ -65,7 +65,7 @@ private:
 public:	
 	void InitializeProblem(const int n_bz, vector<array<double, 3>> &velocity_node, const vector<double>& N0_ini, const vector<double>& Nplus_ini, const vector<double>& Nminus_ini, const vector<double>& var);
 	void AssignProcessor(vector<vector<int>> &ele_proc);
-	void Run(const vector<Vertex3D>& cpts, const vector<array<double, 3>> velocity_node, const vector<Element3D> &tmesh, string path_in, string path_out);
+	void Run(const vector<Vertex3D>& cpts, const vector<array<double, 3>>& velocity_node, const vector<Element3D>& tmesh, string path_in, string path_out);
 
 };
 

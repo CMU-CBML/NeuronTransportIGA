@@ -2,9 +2,9 @@
 NeuronTransportIGA performs material transport simulation in complex geometry of neurons using isogeometric analysis (IGA)
 
 ## Dependencies
-* *[TREES toolbox](http://www.treestoolbox.org/)*
+* *[TREES toolbox](http://www.treestoolbox.org/)* (install separately under `meshgeneration/`; it is not vendored in this repository)
 * *[Eigen](http://eigen.tuxfamily.org/index.php?title=Main_Page)*
-* *[METIS](http://glaros.dtc.umn.edu/gkhome/metis/metis/overview)*
+* *[METIS](https://github.com/KarypisLab/METIS)*
 * *[PETSc 3.6.1](https://www.mcs.anl.gov/petsc/)*
 
 ## User guide
@@ -32,7 +32,7 @@ User should follow the steps to finish the whole simulation workflow:
     * ratio_noisesmooth:  set noise smooth ratio, range: 0 to 1
     * seg_length:         set the Bezier smooth segments length, the value mainly depends on the neuron scale
     * ratio_refine:       set the parameter used to calculate the refinement around bifurcation region range: 0 to 1 
-3. To obtain a good quality mesh, user needs to try several parameter settings for mesh generation. User is recommended to check the scaled Jacobian of the mesh in Paraview before using it in simulation. It's better to make sure the minimum scaled Jacobian is bigger than 0.1.
+3. `Hexmesh_main.m` checks every hexahedron at its corners and four Gauss points per axis, limits unsafe bifurcation-point moves, and stops before writing an invalid mesh. The built-in acceptance floor is scaled Jacobian `1e-3`; for production, also inspect the mesh in ParaView and target a minimum scaled Jacobian above `0.1` when practical.
           
 ### 2. spline_src (C++)
 
@@ -60,22 +60,50 @@ User should follow the steps to finish the whole simulation workflow:
 ### 3. METIS (C++)
 
 * **Description:**
-    The open source library *[METIS](http://glaros.dtc.umn.edu/gkhome/metis/metis/overview)* is used to partition the mesh for parallel computing.
+    The stand-alone `mpmetis` program from
+    *[METIS](https://github.com/KarypisLab/METIS)* is used to partition the
+    mesh for parallel computing. The Navier-Stokes and transport solvers read
+    the partition file produced by `mpmetis`; they do not link directly to the
+    METIS library, so the METIS source tree should not be copied into this
+    repository.
+
+* **Finding or installing `mpmetis`:**
+    Check whether it is already available:
+
+    ` >> command -v mpmetis`
+
+    On PSC Bridges-2, the system installation is available at
+    `/usr/bin/mpmetis`. On other systems, install METIS using the local package
+    manager or follow the build instructions in the
+    *[official METIS repository](https://github.com/KarypisLab/METIS)*. Confirm
+    the installation with:
+
+    ` >> mpmetis -help`
 
 * **Input:**
     * bzmeshinfo.txt  (Bezier mesh information)
 * **Output:**
-    * bzmeshinfo.txt.epart.nparts (mesh partition file)
-* **To run：**
-    User can use the stand-alone program mpmetis in METIS library to partition a mesh into a specified number of parts.
+    * bzmeshinfo.txt.epart.nparts (element partition file used by this project)
+    * bzmeshinfo.txt.npart.nparts (node partition file, not used by this project)
+* **To run:**
+    Run `mpmetis` in the case directory after the spline stage has generated
+    `bzmeshinfo.txt`:
     
    ` >> mpmetis <meshfile> process_num` 
      
-   `process_num` is the number of parts that the mesh will be partitioned info
+   `process_num` is the number of parts into which the mesh will be
+   partitioned. It must match both the value passed to `mpiexec -np` and the
+   second argument passed to `nsvms` or `transport`.
     
     Example:
     
+    ` >> cd ../example/bifurcation/`
+
     ` >> mpmetis bzmeshinfo.txt 28`
+
+    This creates `bzmeshinfo.txt.epart.28`, which must remain in the case
+    directory when running either solver with 28 MPI processes. Generated
+    partition files are intentionally not committed to this repository.
         
 ### 4. nsvms_src (C++)
 
@@ -98,13 +126,18 @@ User should follow the steps to finish the whole simulation workflow:
 
 * **To run:**
 
-   ` >> mpiexec -np process_num ./nsvms <meshfilepath> process_num`
+   ` >> mpiexec -np process_num ./nsvms <meshfilepath> process_num [max_nonlinear_iterations]`
    
    `process_num` is the number of processors used in simulation
 
+   `max_nonlinear_iterations` is optional and defaults to 8. The solver checks
+   the global nonlinear residual after every update, exits with an error if it
+   does not converge, and writes velocity/pressure output only after convergence.
+
+
    Example:
 
-   ` >> mpiexec -np 28 ./nsvms ../example/bifurcation/ 28`
+   ` >> mpiexec -np 28 ./nsvms ../example/bifurcation/ 28 8`
         
 ### 5. transport_src (C++)
 * **Description:** this code is used to perform transport simulation and obtain concentration result.
@@ -141,5 +174,21 @@ User should follow the steps to finish the whole simulation workflow:
 The solver code uses parallel computation (MPI) to accelerate computation. 
 All result .vtk files are tested and can be opened in *[Paraview 5.4.0](https://www.paraview.org/)*
 
-In `./example` folder, we provide all the input files for generating the result in our paper. For the single bifurcation neurite model, we provide all the intermediate output files in `./example/bifurcation/`. User can use this model to learn how to run the whole package.
+## Reproducible examples
+
+Each case under `example/` contains only the small source inputs needed to
+rebuild it:
+
+* `mesh_parameter.txt`
+* `simulation_parameter.txt`
+* `skeleton_initial.swc`
+* `skeleton_smooth.swc`
+
+The smoothed skeleton is retained so mesh generation can be reproduced either
+from the original skeleton or directly from the reviewed smoothing result.
+Generated control meshes, initial velocity fields, Bezier extraction data,
+METIS partitions, solver velocity fields, movies, and visualization output are
+intentionally not versioned. Run the workflow above to regenerate them. In
+particular, the direct solver commands require the mesh-generation, spline, and
+partitioning stages to have completed first.
 

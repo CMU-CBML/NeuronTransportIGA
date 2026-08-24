@@ -1,5 +1,5 @@
-clc;
-clear;
+% clc;
+% clear;
 addpath(genpath(pwd));
 start_trees;
 %% User settings
@@ -13,7 +13,7 @@ start_trees;
 % io_path='..//example//movie5//'; % Figure 6
 % io_path='..//example//NMO_66731//';% Figure 7A
 % io_path='..//example//NMO_66748//';% Figure 7D
-io_path='..//example//NMO_00865//';% Figure 7G
+% io_path='..//example//NMO_00865//';% Figure 7G/
 
 parameter_file=[io_path,'mesh_parameter.txt'];
 skeleton_input=[io_path,'skeleton_smooth.swc'];
@@ -26,6 +26,9 @@ load_tree(skeleton_input);
 % parameter setting
 var=LoadParameter(parameter_file);
 ratio_refine=var(5); % the parameter used to calculate the refinement around bifurcation region
+if ~isfinite(ratio_refine) || ratio_refine<0
+    error('ratio_refine must be a non-negative finite value');
+end
 %% Extract skeleton information and initialize labels
 location=[trees{1}.X,trees{1}.Y,trees{1}.Z];
 d=trees{1}.D;
@@ -44,6 +47,7 @@ in_point_label=-1;
 wall_label=0;
 tip_label=1;
 branch_label=-2;
+minimum_scaled_jacobian=1.0e-3;
 
 ijk_label=zeros(nx,1); % i-0 j-1 k-2
 
@@ -164,19 +168,23 @@ for i=1:ny
         if trees{1}.dA(i,j)~=0
             Segment_Vector{i,j}=location(i,:)-location(j,:);
             sv=location(i,:)-location(j,:);
-            %             n_layer(i,j)=ceil(norm(Segment_Vector{i,j})/(d(j)*1.1));
-            %             if(termination(i) || j==1)
-            %                 n_layer(i,j)=ceil(norm(Segment_Vector{i,j})/(d(j)*0.25));
-            %             end
-            % set layer number for normal segments
-            n_layer(i,j)=1;
+            segment_length=norm(Segment_Vector{i,j});
+            diameter_scale=min(d(i),d(j));
+            if ~isfinite(segment_length) || segment_length<=0
+                error('Skeleton segment (%d,%d) has zero or invalid length',i,j);
+            end
+            if ~isfinite(diameter_scale) || diameter_scale<=0
+                error('Skeleton segment (%d,%d) has zero or invalid diameter',i,j);
+            end
+            % Keep the axial length comparable to the local diameter.
+            n_layer(i,j)=max(1,ceil(segment_length/(1.1*diameter_scale)));
             % set layer number segments around bifurcation for refinement
             % the bifurcation diameter is used to calculate the total layer numbers
             if(branch(i))
-                n_layer(i,j)=ceil(norm(Segment_Vector{i,j})/(d(i)*ratio_refine));
+                n_layer(i,j)=max(n_layer(i,j),ceil(segment_length/(d(i)*ratio_refine)));
             end
             if(branch(j))
-                n_layer(i,j)=ceil(norm(Segment_Vector{i,j})/(d(j)*ratio_refine));
+                n_layer(i,j)=max(n_layer(i,j),ceil(segment_length/(d(j)*ratio_refine)));
             end
         end
     end
@@ -189,6 +197,9 @@ end
 [sect, vec]=dissect_tree(trees{1});
 [n_sect, tmp]= size(sect);
 [n_bif,tmp]=size(find(branch==1));
+if n_bif>0 && ratio_refine<=0
+    error('ratio_refine must be positive when the skeleton contains bifurcations');
+end
 sect_pt=cell(n_sect,1); %save pt index for each section (may include branch node)
 bif_term_pt=cell(n_sect,1); % save pt index for bif-term section (branch node excluded)
 % bif_pt=cell(n_bif,1); %save pt index for bif region,
@@ -255,9 +266,9 @@ for index_bif=1:n_bif
     vj=sv_bifur1/norm(sv_bifur1);
     vk=sv_bifur2/norm(sv_bifur2);
     
-    aij=acos(dot(vi,vj)/norm(vi)/norm(vj));
-    aik=acos(dot(vi,vk)/norm(vi)/norm(vk));
-    akj=acos(dot(vk,vj)/norm(vk)/norm(vj));
+    aij=acos(max(-1,min(1,dot(vi,vj)/norm(vi)/norm(vj))));
+    aik=acos(max(-1,min(1,dot(vi,vk)/norm(vi)/norm(vk))));
+    akj=acos(max(-1,min(1,dot(vk,vj)/norm(vk)/norm(vj))));
     
     Kij=(ri*vj+rj*vi)/norm((ri*vj+rj*vi));
     Kik=(ri*vk+rk*vi)/norm((ri*vk+rk*vi));
@@ -330,7 +341,7 @@ for index_bif=1:n_bif
     
     kik1=sqrt(norm(ciki)^2+norm(spik)^2-2*dot(spik,ciki));
     kik2=sqrt(norm(cikk)^2+norm(spik)^2-2*dot(spik,cikk));
-    spik=(ciki*kik2+cikk*kij1)/(kik1+kik2);
+    spik=(ciki*kik2+cikk*kik1)/(kik1+kik2);
     
     kjk1=sqrt(norm(cjkj)^2+norm(spkj)^2-2*dot(spkj,cjkj));
     kjk2=sqrt(norm(cjkk)^2+norm(spkj)^2-2*dot(spkj,cjkk));
@@ -620,7 +631,7 @@ if n_bif~=0
         
         ref_vec_start2end=RotateSurface(ref_vec_start,n_start,n_end);
         rotate_axis=cross(ref_vec_start2end,ref_vec_end);rotate_axis=rotate_axis/norm(rotate_axis);
-        angle_total=acos(dot(ref_vec_start2end,ref_vec_end)/norm(ref_vec_start2end)/norm(ref_vec_end));
+        angle_total=acos(max(-1,min(1,dot(ref_vec_start2end,ref_vec_end)/norm(ref_vec_start2end)/norm(ref_vec_end))));
         
 %         rotate_axis=cross(ref_vec_start,ref_vec_end);
 %         angle_total=acos(dot(ref_vec_start,ref_vec_end)/norm(ref_vec_start)/norm(ref_vec_end));
@@ -665,7 +676,7 @@ if n_bif~=0
         
         ref_temp2start=RotateSurface([1 0 0],[0 0 1],n_start);
         rotate_axis_start=cross( ref_temp2start, ref_vec_start);
-        angle_start=acos(dot(ref_temp2start,ref_vec_start)/norm(ref_vec_start)/norm(ref_temp2start));
+        angle_start=acos(max(-1,min(1,dot(ref_temp2start,ref_vec_start)/norm(ref_vec_start)/norm(ref_temp2start))));
         for index_sec_pt=2:sect_ptnum-1
             j=bif_term_pt{index_sec}(index_sec_pt-1);
             i=bif_term_pt{index_sec}(index_sec_pt);
@@ -865,17 +876,51 @@ for index_bif=1:n_bif
     
     [num_bc,tmp]=size(leftbc_index);
     for i=1:num_bc
-        AllPoint(startpt_b+botbc_index(i),:)=PointAlign(AllPoint(startpt_j+rightbc_index(i),:),AllPoint(startpt_k+leftbc_index(i),:),AllPoint(startpt_b+botbc_index(i),:));
-        AllPoint(startpt_b+leftbc_index(i),:)=PointAlign(AllPoint(startpt_i+leftbc_index(i),:),AllPoint(startpt_j+leftbc_index(i),:),AllPoint(startpt_b+leftbc_index(i),:));
-        AllPoint(startpt_b+rightbc_index(i),:)=PointAlign(AllPoint(startpt_i+rightbc_index(i),:),AllPoint(startpt_k+rightbc_index(i),:),AllPoint(startpt_b+rightbc_index(i),:));
+        point_index=startpt_b+botbc_index(i);
+        candidate=PointAlign(AllPoint(startpt_j+rightbc_index(i),:),AllPoint(startpt_k+leftbc_index(i),:),AllPoint(point_index,:));
+        [AllPoint,alpha]=MovePointSafely(AllPoint,AllElement,point_index,candidate,minimum_scaled_jacobian);
+        if alpha<1
+            fprintf('Limited bifurcation %d alignment point %d to alpha=%g\n',index_bif,point_index,alpha);
+        end
+
+        point_index=startpt_b+leftbc_index(i);
+        candidate=PointAlign(AllPoint(startpt_i+leftbc_index(i),:),AllPoint(startpt_j+leftbc_index(i),:),AllPoint(point_index,:));
+        [AllPoint,alpha]=MovePointSafely(AllPoint,AllElement,point_index,candidate,minimum_scaled_jacobian);
+        if alpha<1
+            fprintf('Limited bifurcation %d alignment point %d to alpha=%g\n',index_bif,point_index,alpha);
+        end
+
+        point_index=startpt_b+rightbc_index(i);
+        candidate=PointAlign(AllPoint(startpt_i+rightbc_index(i),:),AllPoint(startpt_k+rightbc_index(i),:),AllPoint(point_index,:));
+        [AllPoint,alpha]=MovePointSafely(AllPoint,AllElement,point_index,candidate,minimum_scaled_jacobian);
+        if alpha<1
+            fprintf('Limited bifurcation %d alignment point %d to alpha=%g\n',index_bif,point_index,alpha);
+        end
     end
     for i=1:2
-        AllPoint(startpt_b+extra_pt(i,1),:)=Projection(AllPoint(startpt_b+extra_pt(i,2),:),AllPoint(startpt_b+extra_pt(i,3),:),AllPoint(startpt_b+extra_pt(i,4),:),AllPoint(startpt_b+extra_pt(i,1),:));
-        AllPoint(startpt_i+extra_pt(i,1),:)=Projection(AllPoint(startpt_b+extra_pt(i,2),:),AllPoint(startpt_b+extra_pt(i,3),:),AllPoint(startpt_b+extra_pt(i,4),:),AllPoint(startpt_i+extra_pt(i,1),:));
-        AllPoint(startpt_j+extra_pt(i,1),:)=Projection(AllPoint(startpt_b+extra_pt(i,2),:),AllPoint(startpt_b+extra_pt(i,3),:),AllPoint(startpt_b+extra_pt(i,4),:),AllPoint(startpt_j+extra_pt(i,1),:));
-        AllPoint(startpt_k+extra_pt(i,1),:)=Projection(AllPoint(startpt_b+extra_pt(i,2),:),AllPoint(startpt_b+extra_pt(i,3),:),AllPoint(startpt_b+extra_pt(i,4),:),AllPoint(startpt_k+extra_pt(i,1),:));
+        plane_a=AllPoint(startpt_b+extra_pt(i,2),:);
+        plane_b=AllPoint(startpt_b+extra_pt(i,3),:);
+        plane_c=AllPoint(startpt_b+extra_pt(i,4),:);
+        point_indices=[startpt_b,startpt_i,startpt_j,startpt_k]+extra_pt(i,1);
+        for point_index=point_indices
+            candidate=Projection(plane_a,plane_b,plane_c,AllPoint(point_index,:));
+            [AllPoint,alpha]=MovePointSafely(AllPoint,AllElement,point_index,candidate,minimum_scaled_jacobian);
+            if alpha<1
+                fprintf('Limited bifurcation %d projection point %d to alpha=%g\n',index_bif,point_index,alpha);
+            end
+        end
     end
 end
+
+[minimum_det,minimum_scaled,bad_elements,first_bad_element]=HexMeshQuality(AllPoint,AllElement);
+fprintf('Control mesh quality: min detJ=%g min scaled J=%g bad elements=%d\n',minimum_det,minimum_scaled,bad_elements);
+if bad_elements>0
+    error('Generated mesh has %d invalid elements; first invalid element is %d',bad_elements,first_bad_element-1);
+end
+if minimum_scaled<minimum_scaled_jacobian
+    error('Generated mesh minimum scaled Jacobian %g is below the %g quality floor',minimum_scaled,minimum_scaled_jacobian);
+end
+
 %% Output Mesh
 %write the vtk file for view
 [n_point,ff]=size(AllPoint);

@@ -10,3 +10,4 @@ nstep 300
 N0bc 1.0
 Nplusbc 10.0
 Nminusbc 0.0
+artificial_diffusion 1.0
